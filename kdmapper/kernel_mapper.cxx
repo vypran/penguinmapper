@@ -59,35 +59,56 @@ std::wstring get_exe_directory( void )
 	return std::filesystem::path( path ).parent_path( );
 };
 
+bool stdin_is_interactive( )
+{
+	const HANDLE input = GetStdHandle( STD_INPUT_HANDLE );
+	if ( !input || input == INVALID_HANDLE_VALUE )
+		return false;
+	DWORD mode = 0;
+	return GetConsoleMode( input, &mode ) != FALSE;
+};
+
 std::wstring get_driver_path_argument( int argc, char* argv[] )
 {
-	if ( argc < 2 || !argv[ 1 ] )
-		return {};
+	for ( int i = 1; i < argc; ++i )
+	{
+		if ( !argv[ i ] )
+			continue;
+		const std::string argument( argv[ i ] );
+		if ( argument.rfind( "--", 0 ) == 0 )
+			continue;
 
-	const std::string argument( argv[ 1 ] );
-	if ( argument == "--auto" || argument == "--ud" )
-		return {};
-
-	std::error_code error;
-	const std::filesystem::path path( argument );
-	if ( std::filesystem::exists( path, error ) && std::filesystem::is_regular_file( path, error ) )
-		return std::wstring( argument.begin(), argument.end() );
-
+		std::error_code error;
+		const std::filesystem::path path( argument );
+		if ( std::filesystem::exists( path, error ) && std::filesystem::is_regular_file( path, error ) )
+			return std::wstring( argument.begin( ), argument.end( ) );
+	};
 	return {};
 };
 
 int main( int argc, char* argv[] )
 {
-	const bool auto_mode = argc > 1 && argv[ 1 ] && std::strcmp( argv[ 1 ], skCrypt( "--auto" ) ) == 0;
-	const bool evasion_mode_arg = argc > 1 && argv[ 1 ] && std::strcmp( argv[ 1 ], skCrypt( "--ud" ) ) == 0;
-	if ( evasion_mode_arg )
-		mapper::evasion_mode = true;
+	bool auto_mode = false;
+	bool clean_traces = false;
+	for ( int i = 1; i < argc; ++i )
+	{
+		if ( !argv[ i ] ) continue;
+		if ( std::strcmp( argv[ i ], skCrypt( "--auto" ) ) == 0 ) auto_mode = true;
+		else if ( std::strcmp( argv[ i ], skCrypt( "--ud" ) ) == 0 ) mapper::evasion_mode = true;
+		else if ( std::strcmp( argv[ i ], skCrypt( "--clean" ) ) == 0 ) clean_traces = true;
+	};
+	// Never pause when stdin is not an interactive console (Spoofer invokes
+	// this with redirected/NUL stdin).
+	if ( !stdin_is_interactive( ) )
+		auto_mode = true;
 	if ( !mapper::evasion_mode )
 	{
 		wchar_t evasion_env[ 16 ]{};
 		if ( GetEnvironmentVariableW( skCrypt( L"KDMAPPER_UD" ), evasion_env, 16 ) )
 			mapper::evasion_mode = true;
-	}
+	};
+	mapper::trace_cleanup = clean_traces && !mapper::evasion_mode;
+
 	if ( !NT_SUCCESS( intel_driver::load( ) ) )
 	{
 		util::log_error( skCrypt( "Vulnerable driver load failed" ) );
@@ -96,11 +117,13 @@ int main( int argc, char* argv[] )
 		return 1;
 	};
 	util::log( skCrypt( "Vulnerable driver loaded" ) );
-	intel_driver::cache_trace_cleanup_context( );
-	if ( !mapper::evasion_mode )
+	if ( mapper::trace_cleanup )
 	{
+		intel_driver::cache_trace_cleanup_context( );
 		util::log( skCrypt( "Cleaning driver traces" ) );
-		intel_driver::perform_load_trace_cleanup( true );
+		// Never pass true here: the ci.dll NtAddAtom-style code patch trips
+		// PatchGuard (0x109) and is permanently disabled.
+		intel_driver::perform_load_trace_cleanup( false );
 	}
 	std::wstring driver_path;
 	const std::wstring driver_path_argument = get_driver_path_argument( argc, argv );
@@ -185,7 +208,7 @@ int main( int argc, char* argv[] )
 	}
 	else
 		util::log_error( skCrypt( "Channel not initialized" ) );*/
-	if ( !mapper::evasion_mode )
+	if ( mapper::trace_cleanup )
 	{
 		util::log( skCrypt( "Cleaning driver traces" ) );
 		intel_driver::cache_trace_cleanup_context( );
