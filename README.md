@@ -1,5 +1,7 @@
 # kdmapper
 
+**1/1/27** included source is **not** updated
+
 A Windows kernel-mode driver mapper. The tool loads a vulnerable kernel driver through the service mechanism (temp file + `HKLM\SYSTEM\CurrentControlSet\Services` registry entry + `NtLoadDriver`), then maps the driver image into kernel memory (kernel pool allocation by default), resolves its imports, repairs relocations/security cookie, and invokes its `DriverEntry`.
 
 ## Repository layout
